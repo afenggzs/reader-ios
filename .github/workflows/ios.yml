@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Show toolchain
         run: |
@@ -35,7 +35,18 @@ jobs:
       # 仓库里已经有 Reader/Resources/index.html，不需要 sync_page.py。
       # 脚本内部：xcodegen generate -> xcodebuild (CODE_SIGNING_ALLOWED=NO) -> Payload/ 打包 zip。
       - name: Build unsigned ipa
-        run: bash build-unsigned-ipa.sh
+        run: |
+          set +e
+          bash build-unsigned-ipa.sh > build.log 2>&1
+          rc=$?
+          cat build.log
+          if [ "$rc" -ne 0 ]; then
+            # 完整日志要登录才能看；把关键错误打成 annotation，公开 API 也能读到
+            grep -E "error:|fatal error:|BUILD FAILED|The following build commands failed" build.log \
+              | head -30 | sed 's/%/%25/g; s/^/::error title=xcodebuild::/'
+            echo "build-unsigned-ipa.sh exited with $rc"
+            exit "$rc"
+          fi
 
       - name: Artifact info
         run: |

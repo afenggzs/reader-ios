@@ -429,8 +429,8 @@ private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
         if Thread.isMainThread {
             target?.handleBridge(message)
         } else {
-            DispatchQueue.main.async { [weak target] in
-                target?.handleBridge(message)
+            DispatchQueue.main.async { [weak self] in
+                self?.target?.handleBridge(message)
             }
         }
     }
