@@ -1,0 +1,4 @@
+# 仓库在 Windows 上编辑、在 macOS runner 上构建，统一 LF。
+# 否则 CRLF 的 .sh 在 macOS 上跑会报 `set: illegal option` / 找不到命令。
+* text=auto eol=lf
+*.png binary

@@ -1,0 +1,49 @@
+# XcodeGen 工程描述：`xcodegen generate` → Reader.xcodeproj
+# 不手写 .pbxproj，避免 UUID 这种一碰就烂的东西（在 Windows 上也能放心改配置）。
+name: Reader
+
+options:
+  bundleIdPrefix: com.novelreader
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+
+targets:
+  Reader:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Reader
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        # 免费个人团队 / LiveContainer 都没问题；Bundle ID 一旦装上就别再改，
+        # 换了 ID 会被当成另一个 App，IndexedDB 里的书和进度就接不上了
+        PRODUCT_BUNDLE_IDENTIFIER: com.novelreader.reader
+        PRODUCT_NAME: Reader
+        INFOPLIST_FILE: Reader/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: "1.1.3"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+schemes:
+  Reader:
+    build:
+      targets:
+        Reader: all
+    run:
+      config: Debug
+    archive:
+      config: Release

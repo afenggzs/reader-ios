@@ -1,0 +1,13 @@
+# Xcode / XcodeGen 产物
+Reader.xcodeproj/
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# 签名相关（本方案不需要放仓库）
+*.mobileprovision
+*.p12
+*.cer
+AuthKey_*.p8

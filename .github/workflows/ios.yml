@@ -1,0 +1,51 @@
+name: iOS unsigned ipa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      # 仓库里已经有 Reader/Resources/index.html，不需要 sync_page.py。
+      # 脚本内部：xcodegen generate -> xcodebuild (CODE_SIGNING_ALLOWED=NO) -> Payload/ 打包 zip。
+      - name: Build unsigned ipa
+        run: bash build-unsigned-ipa.sh
+
+      - name: Artifact info
+        run: |
+          ls -l build/ipa/Reader-unsigned.ipa
+          shasum -a 256 build/ipa/Reader-unsigned.ipa
+
+      - name: Upload ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reader-unsigned-ipa
+          path: build/ipa/Reader-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 90
