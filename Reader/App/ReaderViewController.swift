@@ -12,8 +12,9 @@ import UniformTypeIdentifiers
 ///  2. 沉浸式：阅读页且菜单/目录都没展开时藏状态栏 + 自动淡出 home 指示条，
 ///     其余时候显示状态栏，图标深浅跟着页面主题底色走；
 ///  3. 电量：iOS 没有 `navigator.getBattery`，由 `UIDevice` 读出来经注入的垫片喂给页面；
-///  4. `<input type="file">` 的文件选择（WKWebView 默认不支持，必须实现
-///     `runOpenPanelWith`，否则「导入」点了没反应）；
+///  4. `<input type="file">` 的文件选择：WKWebView 系统级的 `runOpenPanelWith` 要
+///     iOS 18.4+，低版本点了没反应；改成注入 JS 拦截点击 → 原生弹文件选择器 →
+///     读成 base64 调 `window.__nativeFile` 回填 input.files 并派发 change；
 ///  5. 左缘右滑 = 安卓返回键：交给页面自己的分层返回脚本（BACK_JS）；
 ///  6. 失败兜底：页面加载失败 / 超时会挂一条提示条，绝不白屏。
 ///
@@ -45,9 +46,6 @@ final class ReaderViewController: UIViewController {
 
     /// 网页 → 原生桥接通道名，注入脚本和原生注册必须一致
     private static let bridgeName = "reader"
-
-    /// `<input type=file>` 等原生回调的 completion，一次只允许一个
-    private var filePickerCompletion: (([URL]?) -> Void)?
 
     /// 当前是否处于沉浸态（阅读页、且菜单/目录都没展开），由页面通过 NativeBars 驱动
     private var immersive = false
@@ -241,9 +239,48 @@ final class ReaderViewController: UIViewController {
             if let color = body["color"] as? String {
                 applyThemeColor(color)
             }
+        case "pickFile":
+            presentFilePicker()
         default:
             break
         }
+    }
+
+    // MARK: - 文件选择（页面导入 TXT / EPUB）
+
+    /// 与安卓壳一致：不过滤文件类型（中文 txt 常被标成 octet-stream、epub 常被标成 zip），
+    /// 选错了页面会自己提示解析失败。
+    private func presentFilePicker() {
+        guard presentedViewController == nil else { return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: true)
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        picker.modalPresentationStyle = .formSheet
+        present(picker, animated: true)
+    }
+
+    /// 读文件 → base64 → 回填页面的 input.files，然后页面自己的 change 监听照常解析。
+    private func sendPickedFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            showBanner("读取文件失败：\(url.lastPathComponent)")
+            return
+        }
+        let name = url.lastPathComponent
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+            ?? "application/octet-stream"
+        let js = "window.__nativeFile && window.__nativeFile(\(jsString(name)), \(jsString(mime)), \"\(data.base64EncodedString())\")"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    /// 把任意字符串安全地嵌进 JS 源码（返回带双引号的 JSON 字面量）。
+    private func jsString(_ s: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: s, options: [.fragmentsAllowed]),
+              let out = String(data: data, encoding: .utf8) else {
+            return "\"\""
+        }
+        return out
     }
 
     // MARK: - 失败兜底（提示条）
@@ -330,7 +367,21 @@ extension ReaderViewController: WKNavigationDelegate {
     }
 }
 
-// MARK: - WKUIDelegate（电量之外，页面还会用到 alert / confirm / prompt / 文件选择）
+// MARK: - UIDocumentPickerDelegate
+
+extension ReaderViewController: UIDocumentPickerDelegate {
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        sendPickedFile(url)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        // 取消：什么都不做，页面 input 保持原样
+    }
+}
+
+// MARK: - WKUIDelegate（alert / confirm / prompt）
 
 extension ReaderViewController: WKUIDelegate {
 
@@ -377,42 +428,6 @@ extension ReaderViewController: WKUIDelegate {
             completionHandler(alert.textFields?.first?.text)
         })
         present(alert, animated: true)
-    }
-
-    /// 网页的 `<input type=file>`：WKWebView 默认点了没反应，必须自己弹文件选择器。
-    func webView(_ webView: WKWebView,
-                 runOpenPanelWith parameters: WKOpenPanelParameters,
-                 initiatedByFrame frame: WKFrameInfo,
-                 completionHandler: @escaping ([URL]?) -> Void) {
-        guard filePickerCompletion == nil, presentedViewController == nil else {
-            completionHandler(nil)
-            return
-        }
-        filePickerCompletion = completionHandler
-        // 不过滤文件类型：中文 txt 常被标成 octet-stream、epub 常被标成 zip，
-        // 与安卓壳一致交给页面自己判断（选错了页面会提示解析失败）。
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: true)
-        picker.delegate = self
-        picker.allowsMultipleSelection = parameters.allowsMultipleSelection
-        picker.modalPresentationStyle = .formSheet
-        present(picker, animated: true)
-    }
-}
-
-// MARK: - UIDocumentPickerDelegate
-
-extension ReaderViewController: UIDocumentPickerDelegate {
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        let done = filePickerCompletion
-        filePickerCompletion = nil
-        done?(urls)
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        let done = filePickerCompletion
-        filePickerCompletion = nil
-        done?(nil)
     }
 }
 

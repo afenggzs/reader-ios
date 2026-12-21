@@ -41,7 +41,7 @@ iOS/
 | `window.NativeBars.setImmersive(bool)` | 注入 `window.NativeBars`，转发成 `webkit.messageHandlers.reader` 消息 → `ReaderViewController.applyImmersive` 藏/显状态栏（`prefersStatusBarHidden`）并自动淡出 home 指示条（`prefersHomeIndicatorAutoHidden`） |
 | `navigator.getBattery()` + `levelchange` / `chargingchange` | 注入一个接口兼容的 battery 对象；原生开 `UIDevice.isBatteryMonitoringEnabled`，读 `batteryLevel` / `batteryState` 后调 `window.__nativeBattery(level, charging)`，事件照常触发，页脚电池和闪电都按真机数据画 |
 | `alert(...)`（导入异常时） | 实现 `WKUIDelegate.runJavaScriptAlertPanel…`（不实现的话页面弹窗会静默失效），confirm / prompt 一并实现 |
-| `<input type=file accept=".txt,.epub">` | 实现 `WKUIDelegate.runOpenPanelWith`，弹 `UIDocumentPickerViewController`（`asCopy: true`，不按类型过滤——中文 txt/epub 的 MIME 不可靠，选错由页面提示） |
+| `<input type=file accept=".txt,.epub">` | 系统级 `runOpenPanelWith` **要 iOS 18.4+**，部署目标是 15.0，所以不用它：文档末尾注入脚本在捕获阶段拦掉 `input[type=file]` 的 `click`（含 `<label>` 触发的合成点击），发 `{type:"pickFile"}` 给原生 → `UIDocumentPickerViewController(asCopy: true)`，不按类型过滤（中文 txt/epub 的 MIME 不可靠，选错由页面提示）→ 读成 base64 调 `window.__nativeFile(name, mime, b64)` 回填 `input.files` 并派发 `change`，页面原有的导入逻辑原样跑 |
 | `meta[name=theme-color]`（applyTheme 时更新） | 注入 `MutationObserver` 回传底色，原生按亮度切状态栏深/浅色字（黑底主题的菜单态也是浅色字） |
 | `--safe-top` / `--safe-bottom` = `env(safe-area-inset-*)` | 不注入：WKWebView 贴四边全屏 + `contentInsetAdjustmentBehavior = .never`，iOS 上 `env()` 就是真值 |
 | 返回键（安卓） | iOS 没有系统返回键：**从屏幕左缘向右滑**触发同一段 `BACK_JS`（二级面板 → 目录 → 菜单 → 阅读页 → 已在书架则无动作）；页面自己的返回按钮照常可用 |
@@ -53,7 +53,7 @@ iOS/
 | `WebViewAssetLoader` → `https://appassets.androidplatform.net/assets/index.html` | `WKURLSchemeHandler` → `reader://app/index.html`（都是稳定 origin，IndexedDB 可用；`file://` 会因 opaque origin 存不住书） |
 | `addJavascriptInterface(BarsBridge, "NativeBars")` | 文档开头注入 `window.NativeBars` + 消息通道 |
 | `setOnLongClickListener { true }` 屏蔽选字菜单 | 注入 CSS 关掉 `-webkit-touch-callout` / `-webkit-user-select`（input/textarea 除外） |
-| `onShowFileChooser` + `ACTION_GET_CONTENT */*` | `runOpenPanelWith` + `UIDocumentPickerViewController(forOpeningContentTypes: [.item])` |
+| `onShowFileChooser` + `ACTION_GET_CONTENT */*` | JS 拦截 `input[type=file]` 点击 + `UIDocumentPickerViewController(forOpeningContentTypes: [.item])`（原因同上：iOS 15–18.3 没有 `runOpenPanelWith`） |
 | `evaluateJavascript(BACK_JS)` | 同一条 `BACK_JS`，由左缘滑动触发 |
 | 沉浸式 `WindowInsetsController.hide(systemBars)` | `prefersStatusBarHidden` + `prefersHomeIndicatorAutoHidden` |
 | `setAlgorithmicDarkeningAllowed(false)` / `textZoom=100` | 窗口 `overrideUserInterfaceStyle = .light`、`UIUserInterfaceStyle=Light`；viewport 注入 `maximum-scale=1, user-scalable=no` + 关掉 scrollView 的 pinch |
@@ -160,5 +160,6 @@ python3 sync_page.py
 - **退出 App**：iOS 不允许程序自己退出；左缘右滑在书架层是空操作，回桌面靠系统手势。
 - **没有浏览器调试**：Windows 上看不到 WKWebView；真机调试需要 Mac + Safari「开发」菜单（`isInspectable = true` 已开）。
 - **图标**：`icon-1024.png` 是用 `resources/bg.jpg` 纸纹 + 书本剪影脚本生成的临时图标（1024×1024，无 alpha），要换直接替换该文件。
+- **导入大文件**：页面 ↔ 原生的文件回填走 base64 字符串（`evaluateJavaScript`），几 MB 的 epub/txt 没问题，几十 MB 以上会明显变慢、吃内存；正常网文体量不受影响。
 - **页面导出/导入备份**还没做，LiveContainer 用户建议下一步补上（删容器会丢书与进度）。
 - Bundle ID `com.novelreader.reader` 装上后不要再改：改了会被系统当成另一个 App，原来的 IndexedDB 数据接不上。

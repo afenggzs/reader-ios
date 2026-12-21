@@ -125,6 +125,54 @@ enum BridgeScripts {
         }
       } catch (e) {}
       postTheme();
+
+      // 3) <input type=file>：WKWebView 的 runOpenPanelWith 要 iOS 18.4+ 才有，
+      //    低版本点了完全没反应。统一在 JS 层拦截点击 → 原生弹文件选择器 →
+      //    选完由原生调 window.__nativeFile 回填 input.files 并派发 change。
+      function findFileInput(node) {
+        while (node && node !== document) {
+          if (node.tagName === "INPUT" && String(node.type || "").toLowerCase() === "file") return node;
+          node = node.parentNode;
+        }
+        return null;
+      }
+      document.addEventListener("click", function (ev) {
+        var input = findFileInput(ev.target);
+        if (!input) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          window.webkit.messageHandlers.reader.postMessage({
+            type: "pickFile",
+            accept: input.accept || "",
+            multiple: !!input.multiple
+          });
+        } catch (e) {}
+      }, true);
+
+      window.__nativeFile = function (name, mime, base64) {
+        try {
+          var input = document.getElementById("fileInput")
+            || document.querySelector('input[type="file"]');
+          if (!input) return false;
+          var bin = atob(base64 || "");
+          var len = bin.length;
+          var u8 = new Uint8Array(len);
+          for (var i = 0; i < len; i++) u8[i] = bin.charCodeAt(i);
+          var file = new File([u8], name || "book.txt", { type: mime || "" });
+          try {
+            var dt = new DataTransfer();
+            dt.items.add(file);
+            input.files = dt.files;
+          } catch (e2) {
+            Object.defineProperty(input, "files", { value: [file], configurable: true });
+          }
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          return true;
+        } catch (e) {
+          return false;
+        }
+      };
     })();
     """#
 }
