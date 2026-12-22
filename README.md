@@ -1,7 +1,10 @@
 # iOS 壳（WKWebView）
 
 把 `网页版/epub分支/reader-prototype.html`（与安卓交付版同一份页面）套进一个纯原生
-Swift 壳里。**页面一行都不用改**，原生只做页面做不到的那几件事。
+Swift 壳里。**网页版源文件一行都不用改**；原生只做页面做不到的那几件事，iOS 的
+灵动岛 / 大 R 角 / home 指示条安全区由 `sync_page.py` 在同步时自动追加样式与识别脚本
+（灵动岛机型还会把章节小标题、电量+时间分别放进灵动岛左右两侧的空位，
+方案见 [`UI_SPEC.md`](UI_SPEC.md)）。
 
 目标安装方式是 **LiveContainer**（免费 Apple ID 侧载容器）：壳编出未签名 ipa 直接扔进去，
 不需要为阅读器单独签名，也不占免费账号的 3 个 App 名额；只有 LiveContainer 本体需要 7 天续签。
@@ -14,7 +17,8 @@ Swift 壳里。**页面一行都不用改**，原生只做页面做不到的那�
 ```
 iOS/
 ├── project.yml               XcodeGen 工程描述（xcodegen generate → Reader.xcodeproj）
-├── sync_page.py              把 网页版/epub分支/reader-prototype.html 拷成壳里的 index.html
+├── UI_SPEC.md                iOS 界面设计方案（安全区 / 灵动岛 / 大 R 角规则）
+├── sync_page.py              同步网页版 → 壳内 index.html，并自动注入 iOS 界面适配 CSS
 ├── build-unsigned-ipa.sh     macOS 上一条命令编出未签名 ipa（LiveContainer / Sideloadly 用）
 ├── Reader/
 │   ├── App/
@@ -26,7 +30,7 @@ iOS/
 │   │   └── Support.swift                 颜色常量 + hex 解析 + 亮度
 │   ├── Info.plist
 │   └── Resources/
-│       ├── index.html        页面副本（= 网页版/epub分支/reader-prototype.html）
+│       ├── index.html        页面副本（= 网页版页面 + sync_page.py 注入的 iOS 适配样式）
 │       └── Assets.xcassets/  AppIcon（1024 单尺寸）+ LaunchPaper 启动底色
 ├── .github/workflows/ios.yml GitHub Actions：push main 自动编未签名 ipa 并上传 artifact
 └── .gitignore
@@ -34,7 +38,8 @@ iOS/
 
 ## 壳与页面的契约（以及 iOS 这边怎么接）
 
-页面只认两个标准入口，折旧全靠注入脚本（`BridgeScripts.swift`），不改页面源码：
+网页版源文件只认两个标准入口，折旧全靠注入脚本（`BridgeScripts.swift`），不改页面源码；
+唯一例外是 iOS 副本的 `<style id="ios-ui">` 安全区适配，由 `sync_page.py` 自动追加：
 
 | 页面里的写法 | iOS 侧的接法 |
 |---|---|
@@ -43,7 +48,7 @@ iOS/
 | `alert(...)`（导入异常时） | 实现 `WKUIDelegate.runJavaScriptAlertPanel…`（不实现的话页面弹窗会静默失效），confirm / prompt 一并实现 |
 | `<input type=file accept=".txt,.epub">` | 系统级 `runOpenPanelWith` **要 iOS 18.4+**，部署目标是 15.0，所以不用它：文档末尾注入脚本在捕获阶段拦掉 `input[type=file]` 的 `click`（含 `<label>` 触发的合成点击），发 `{type:"pickFile"}` 给原生 → `UIDocumentPickerViewController(asCopy: true)`，不按类型过滤（中文 txt/epub 的 MIME 不可靠，选错由页面提示）→ 读成 base64 调 `window.__nativeFile(name, mime, b64)` 回填 `input.files` 并派发 `change`，页面原有的导入逻辑原样跑 |
 | `meta[name=theme-color]`（applyTheme 时更新） | 注入 `MutationObserver` 回传底色，原生按亮度切状态栏深/浅色字（黑底主题的菜单态也是浅色字） |
-| `--safe-top` / `--safe-bottom` = `env(safe-area-inset-*)` | 不注入：WKWebView 贴四边全屏 + `contentInsetAdjustmentBehavior = .never`，iOS 上 `env()` 就是真值 |
+| `--safe-top` / `--safe-bottom` = `env(safe-area-inset-*)` | 不注入：WKWebView 贴四边全屏 + `contentInsetAdjustmentBehavior = .never`，iOS 上 `env()` 就是真值。`sync_page.py` 另外注入 `--ios-safe-top` / `--ios-safe-bottom` / `--ios-corner-lift`：灵动岛机型（`safe-top ≥ 54px`，注入脚本挂 `html.ios-island`）把章节小标题放进灵动岛左耳、本机电量+时间放进右耳；刘海机型仍是小标题在刘海下方、电量+时间在页脚；页脚/底栏/面板/目录再避大 R 角与 home 指示条；规则与检查清单见 `UI_SPEC.md` |
 | 返回键（安卓） | iOS 没有系统返回键：**从屏幕左缘向右滑**触发同一段 `BACK_JS`（二级面板 → 目录 → 菜单 → 阅读页 → 已在书架则无动作）；页面自己的返回按钮照常可用 |
 
 ### 和安卓 `MainActivity.java` 的对应
@@ -136,22 +141,33 @@ LiveContainer 兼容性要点（代码里已经注意）：
 
 ```bash
 python3 sync_page.py
-# 或手动：cp ../网页版/epub分支/reader-prototype.html Reader/Resources/index.html
+# 同步 = 整份拷贝 网页版/epub分支/reader-prototype.html
+#      + 在 </head> 前注入 <style id="ios-ui"> + <script id="ios-ui-detect">
+#        （灵动岛左右耳布局 / 大 R 角 / 安全区，规则见 UI_SPEC.md）
 ```
 
-当前 `Resources/index.html` 的 md5 是 `965581bb998b16defc0fe6601a273e7f`，
-与 `网页版/epub分支/reader-prototype.html` 逐字节一致（含 `resources/bg.jpg` 背景那次改动）。
+**不要**直接 `cp` 覆盖 `Resources/index.html`（会丢掉 iOS 安全区适配）；也不用手改
+`Resources/index.html`，改 `sync_page.py` 里的 `IOS_UI_CSS` 后重跑即可。
+
+当前 `Resources/index.html` 的 md5 是 `bba80a6be57e7b97e2c363b74b25344e`
+（1,261,911 字节）：内容 = `网页版/epub分支/reader-prototype.html`（md5 `965581bb…`）
++ `sync_page.py` 自动注入的 iOS 适配样式与识别脚本。网页版源文件本身未被改动。
 
 ## 真机验一遍这几项
 
 1. 书架 → 阅读页：状态栏消失、底部 home 指示条淡出；打开菜单/目录/返回书架后恢复；
-2. 页脚电量：显示实际百分比，插/拔充电线闪电图标实时切换；模拟器上电量为「未知」属正常；
+2. 电量 + 时间：灵动岛机型显示在灵动岛**右侧**顶部，刘海机型留在页脚左侧；显示实际百分比，
+   插/拔充电线闪电图标实时切换；模拟器上电量为「未知」属正常；
 3. 导入 `.txt` / `.epub`：点「导入」能弹系统文件选择器，选完能解析；
 4. 书架长按卡片：能触发删除计时，不弹系统选字菜单；
 5. 从屏幕左缘向右滑：按 二级面板 → 目录 → 菜单 → 阅读页 → 书架 逐层退；
 6. 目录、书架、菜单里的列表能正常滚动（若发现不能滚，先检查 `scrollView` 配置有没有被改动）；
 7. 切到「黑」主题后打开菜单：状态栏图标变浅色；
-8. LiveContainer 里杀掉重开：书架和阅读进度还在；覆盖更新 ipa 后也还在。
+8. LiveContainer 里杀掉重开：书架和阅读进度还在；覆盖更新 ipa 后也还在；
+9. **iOS 安全区**：灵动岛机型上，章节小标题在灵动岛左侧、长标题省略不压岛，电量+时间在
+   灵动岛右侧；章首页大标题和普通页正文都从灵动岛下方开始；刘海机型仍是小标题在刘海下方、
+   电量+时间在页脚左侧；页脚页码/进度在屏幕底角圆弧内（不缺角）；菜单底栏、二级面板、目录
+   最后一条都在 home 指示条上方；书架页的标题/搜索按钮/底栏三键也都在圆角内。
 
 ## 已知限制
 

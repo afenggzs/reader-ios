@@ -549,6 +549,78 @@
     .bottom-nav{ height:calc(var(--nav-h) + var(--safe-bottom)); padding-bottom:calc(6px + var(--safe-bottom)); }
   }
 </style>
+<!-- ios-ui-patch: 由 sync_page.py 注入，勿手改 Resources/index.html -->
+<style id="ios-ui">
+/* ===== iOS 安全区 / 大 R 角适配 ===== */
+:root{
+  --ios-safe-top: env(safe-area-inset-top, 0px);
+  --ios-safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* 大 R 角：屏幕底角是圆弧，贴近下沿的页脚文字会缺角。
+     带 home 指示条的手机 safe-bottom 为 34px，这里再抬 14px（文字下沿距屏底 20px），
+     左右 23px 处就落在圆角弧线以内；没有 home 指示条的机型（safe-bottom=0）不抬。 */
+  --ios-corner-lift: max(0px, calc(var(--ios-safe-bottom) - 20px));
+}
+/* 阅读页：左上章节小标题 + 正文顶边让出灵动岛/刘海。
+   高度算进 .rp-chapter 本身：分页用 offsetHeight 量它，会自动少排对应行数，不用改 JS。 */
+.rp-chapter{
+  height: calc(32px + var(--ios-safe-top));
+  padding-top: calc(6px + var(--ios-safe-top));
+}
+/* 阅读页页脚：整体抬离底边，页码 .mid 同步抬，保持三栏同一基线。 */
+.rp-status{
+  height: calc(24px + var(--ios-corner-lift));
+  padding-bottom: calc(6px + var(--ios-corner-lift));
+}
+.rp-status .mid{ bottom: calc(6px + var(--ios-corner-lift)); }
+/* 菜单底栏 / 二级面板：让出 home 指示条，别贴到屏幕底角。 */
+#menu .bottom-panel{ padding-bottom: calc(14px + var(--ios-safe-bottom)); }
+.sub-panel{ padding-bottom: calc(14px + var(--ios-safe-bottom)); }
+/* 目录列表：最后一条能滚到 home 指示条上方。 */
+#toc .toc-list{ padding-bottom: calc(20px + var(--ios-safe-bottom)); }
+
+/* ===== 灵动岛机型：顶部两侧「耳朵」利用起来 =====
+   阅读页沉浸后系统状态栏隐藏，灵动岛左右两块顶部空间空着：
+   左耳放章节小标题（与正文左缘对齐），右耳放本机电量 + 时间（距屏幕右缘 20px）。
+   灵动岛固定 126px 宽、水平居中，左缘 = 50% - 63px，两侧各再留 8px 空隙 → 文字最多到 50% - 71px。
+   只对灵动岛机型生效（ios-island 由注入脚本按 safe-top ≥ 54px 判断）；刘海机型保持原布局。 */
+html.ios-island .rp-shell{ position:relative; }
+/* 页脚改为非定位：.r-batt 相对整页绝对定位到右上角；.mid 的 left:50% 改为以 .rp-shell 为基准，
+   页脚本来就占满整宽、贴页底，所以水平居中与原来完全等价 */
+html.ios-island .rp-status{ position:static; }
+/* 小标题移进安全区顶部一带（与灵动岛垂直居中），不再占下面的正文空间；
+   高度只留到 safe-top + 6px，章首页大标题 / 正文从灵动岛下方开始 */
+html.ios-island .rp-chapter{
+  display:block;
+  width:calc(50% - 71px);
+  height:calc(var(--ios-safe-top) + 6px);
+  padding:0 0 0 var(--rp-pad-x, 20px);
+  line-height:var(--ios-safe-top);
+}
+/* 电量 + 时间：从页脚搬到灵动岛右侧，和岛垂直居中 */
+html.ios-island .rp-status .r-batt{
+  position:absolute;
+  top:0;
+  right:20px;
+  height:var(--ios-safe-top);
+}
+</style>
+<script id="ios-ui-detect">
+(function(){
+  function apply(){
+    var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ios-safe-top"));
+    if(!(v > 0)){
+      var d = document.createElement("div");
+      d.style.cssText = "position:fixed;left:0;top:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none";
+      (document.body || document.documentElement).appendChild(d);
+      v = d.getBoundingClientRect().height || 0;
+      d.parentNode.removeChild(d);
+    }
+    document.documentElement.classList.toggle("ios-island", v >= 54);
+  }
+  apply();
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
+})();
+</script>
 </head>
 <body>
 <div class="phone">
