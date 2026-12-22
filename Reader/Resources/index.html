@@ -606,16 +606,23 @@ html.ios-island .rp-status .r-batt{
 </style>
 <script id="ios-ui-detect">
 (function(){
-  function apply(){
+  function topInset(){
     var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ios-safe-top"));
-    if(!(v > 0)){
-      var d = document.createElement("div");
-      d.style.cssText = "position:fixed;left:0;top:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none";
-      (document.body || document.documentElement).appendChild(d);
-      v = d.getBoundingClientRect().height || 0;
-      d.parentNode.removeChild(d);
-    }
-    document.documentElement.classList.toggle("ios-island", v >= 54);
+    if(v > 0) return v;
+    // WebKit 的自定义属性这里可能拿到未解析的 env()：用真实样式规则量一次
+    var st = document.createElement("style");
+    st.textContent = "#ios-inset-probe{position:fixed;left:0;top:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none}";
+    (document.head || document.documentElement).appendChild(st);
+    var d = document.createElement("div");
+    d.id = "ios-inset-probe";
+    (document.body || document.documentElement).appendChild(d);
+    var h = d.getBoundingClientRect().height || 0;
+    d.parentNode.removeChild(d);
+    st.parentNode.removeChild(st);
+    return h;
+  }
+  function apply(){
+    if(topInset() >= 54) document.documentElement.classList.add("ios-island");
   }
   apply();
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);

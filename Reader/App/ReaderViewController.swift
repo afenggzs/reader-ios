@@ -44,6 +44,14 @@ final class ReaderViewController: UIViewController {
     private var watchdog: DispatchWorkItem?
     private var pageLoaded = false
 
+    /// 设备安全区（从 UIKit 读数并取所见最大值）：阅读页沉浸后 safeAreaInsets 可能变化，
+    /// 只增不减，避免已经被判断成灵动岛的页面又被改回去。
+    private var safeTopSeen: CGFloat = 0
+    private var safeBottomSeen: CGFloat = 0
+    /// 已经写给页面的值；相同就不重复 evaluateJavaScript
+    private var appliedTop: Int = -1
+    private var appliedBottom: Int = -1
+
     /// 网页 → 原生桥接通道名，注入脚本和原生注册必须一致
     private static let bridgeName = "reader"
 
@@ -144,6 +152,8 @@ final class ReaderViewController: UIViewController {
 
     private func loadPage() {
         pageLoaded = false
+        appliedTop = -1
+        appliedBottom = -1
         startWatchdog()
         webView.load(URLRequest(url: AssetSchemeHandler.entryURL))
     }
@@ -168,6 +178,40 @@ final class ReaderViewController: UIViewController {
     override var prefersHomeIndicatorAutoHidden: Bool { immersive }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let ins = view.safeAreaInsets
+        if ins.top > safeTopSeen { safeTopSeen = ins.top }
+        if ins.bottom > safeBottomSeen { safeBottomSeen = ins.bottom }
+        // 首帧布局时页面可能还没加载完（pageLoaded=false），didFinish 里会再调一次
+        applyPageInsetsIfNeeded()
+    }
+
+    /// 把设备安全区从原生直接写给页面（比页面里自己读 env() 稳）：
+    /// - 写 `--ios-safe-top` / `--ios-safe-bottom`，页面其余安全区规则都读这两个变量；
+    /// - `safe-top ≥ 54`（刘海机最大 47，灵动岛机 59/62/68）时挂 `html.ios-island`，
+    ///   启用阅读页顶部两侧「耳朵」布局（小标题在灵动岛左边、电量+时间在右边）。
+    /// 页面里的 `<script id="ios-ui-detect">` 只作为浏览器预览 / 无原生壳时的兜底。
+    private func applyPageInsetsIfNeeded() {
+        guard pageLoaded, let webView = webView, safeTopSeen > 0 else { return }
+        let top = Int(safeTopSeen.rounded())
+        let bottom = Int(safeBottomSeen.rounded())
+        guard top != appliedTop || bottom != appliedBottom else { return }
+        appliedTop = top
+        appliedBottom = bottom
+        let island = top >= 54 ? "true" : "false"
+        let js = """
+        (function(){
+          var d = document.documentElement;
+          if (!d) return;
+          d.style.setProperty('--ios-safe-top', '\(top)px');
+          d.style.setProperty('--ios-safe-bottom', '\(bottom)px');
+          d.classList.toggle('ios-island', \(island));
+        })();
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
 
     private func applyImmersive(_ on: Bool) {
         guard on != immersive else { return }
@@ -346,6 +390,10 @@ extension ReaderViewController: WKNavigationDelegate {
         pageLoaded = true
         watchdog?.cancel()
         hideBanner()
+        let ins = view.safeAreaInsets
+        if ins.top > safeTopSeen { safeTopSeen = ins.top }
+        if ins.bottom > safeBottomSeen { safeBottomSeen = ins.bottom }
+        applyPageInsetsIfNeeded()
         syncBattery()
     }
 

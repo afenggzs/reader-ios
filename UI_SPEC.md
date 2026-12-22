@@ -18,7 +18,12 @@ iOS 壳仍然使用 `网页版/epub分支/reader-prototype.html` 作为唯一页
 | `--ios-safe-top` | `env(safe-area-inset-top)` | 同上 | 阅读页章节小标题 + 正文顶边 |
 | `--ios-safe-bottom` | `env(safe-area-inset-bottom)` | 同上 | 菜单/面板/目录底部 |
 | `--ios-corner-lift` | `max(0px, calc(var(--ios-safe-bottom) - 20px))` | 34 → 14px；0 → 0px | 阅读页页脚抬离底角的距离 |
-| `html.ios-island` | 注入脚本读 `--ios-safe-top >= 54px` 自动挂 class | 灵动岛机有，刘海机没有 | 启用阅读页顶部两侧耳朵布局（见下） |
+| `html.ios-island` | **原生**按 `view.safeAreaInsets.top >= 54` 判定并挂 class（`ReaderViewController.applyPageInsetsIfNeeded`）；页面脚本 `ios-ui-detect` 仅兜底 | 灵动岛机有，刘海机没有 | 启用阅读页顶部两侧耳朵布局（见下） |
+
+> 原生在 `didFinish` / 首帧布局后还会把 `--ios-safe-top` / `--ios-safe-bottom` 直接写成
+> `xx px` 内联到 `<html>` 上（值取自 `view.safeAreaInsets`，只增不减）。实测 WebKit 里
+> 页面自己用 JS 读 `env()` / 临时 div 量 `env()` 的判定在真机（LiveContainer）上没生效，
+> 所以**以原生写入为准**，页面脚本只用于浏览器预览。
 
 ## 2. 各区域规则
 
@@ -37,8 +42,10 @@ iOS 壳仍然使用 `网页版/epub分支/reader-prototype.html` 作为唯一页
   - **正文起点**：`.rp-chapter` 高度只剩 `safe-top + 6px`，章首页大标题从 `safe-top + 6px` 开始，
     普通页正文从 `safe-top + 10px` 开始，都在灵动岛下方（59px 机型上大标题顶边 67px、
     普通页首行 71px，岛底 48px），不再浪费一整条小标题高度。
-  - 开机/转动/页面重新加载时由注入脚本 `ios-ui-detect` 按 `--ios-safe-top >= 54px` 判定并挂
-    `ios-island`；**刘海机型（44/47px）不挂这个 class，继续走下面的原布局**。
+  - 开机/转动/页面加载完成时由**原生**按 UIKit `safeAreaInsets.top >= 54px` 直接挂
+    `html.ios-island` 并写 `--ios-safe-top` / `--ios-safe-bottom`（`ReaderViewController.swift`）；
+    注入脚本 `ios-ui-detect` 只在本机浏览器预览时兜底。**刘海机型（44/47px）不挂这个 class，
+    继续走下面的原布局**。改完这层后要给 `<html>` 加样式只在原生方法里改，别依赖页面 JS 量 env。
 - **顶部灵动岛（刘海机型 / 非 `ios-island` 回退）**：`.rp-chapter` 的 `height` 加上
   `--ios-safe-top`、`padding-top` 加上 `--ios-safe-top`，左上章节小标题从 `safe-top + 6px` 开始，
   正文顶边从 `safe-top + 36px` 开始，整块避开灵动岛/刘海。

@@ -48,7 +48,7 @@ iOS/
 | `alert(...)`（导入异常时） | 实现 `WKUIDelegate.runJavaScriptAlertPanel…`（不实现的话页面弹窗会静默失效），confirm / prompt 一并实现 |
 | `<input type=file accept=".txt,.epub">` | 系统级 `runOpenPanelWith` **要 iOS 18.4+**，部署目标是 15.0，所以不用它：文档末尾注入脚本在捕获阶段拦掉 `input[type=file]` 的 `click`（含 `<label>` 触发的合成点击），发 `{type:"pickFile"}` 给原生 → `UIDocumentPickerViewController(asCopy: true)`，不按类型过滤（中文 txt/epub 的 MIME 不可靠，选错由页面提示）→ 读成 base64 调 `window.__nativeFile(name, mime, b64)` 回填 `input.files` 并派发 `change`，页面原有的导入逻辑原样跑 |
 | `meta[name=theme-color]`（applyTheme 时更新） | 注入 `MutationObserver` 回传底色，原生按亮度切状态栏深/浅色字（黑底主题的菜单态也是浅色字） |
-| `--safe-top` / `--safe-bottom` = `env(safe-area-inset-*)` | 不注入：WKWebView 贴四边全屏 + `contentInsetAdjustmentBehavior = .never`，iOS 上 `env()` 就是真值。`sync_page.py` 另外注入 `--ios-safe-top` / `--ios-safe-bottom` / `--ios-corner-lift`：灵动岛机型（`safe-top ≥ 54px`，注入脚本挂 `html.ios-island`）把章节小标题放进灵动岛左耳、本机电量+时间放进右耳；刘海机型仍是小标题在刘海下方、电量+时间在页脚；页脚/底栏/面板/目录再避大 R 角与 home 指示条；规则与检查清单见 `UI_SPEC.md` |
+| `--safe-top` / `--safe-bottom` = `env(safe-area-inset-*)` | 不注入：WKWebView 贴四边全屏 + `contentInsetAdjustmentBehavior = .never`，iOS 上 `env()` 就是真值。`sync_page.py` 另外注入 `--ios-safe-top` / `--ios-safe-bottom` / `--ios-corner-lift`；原生在页面加载完成后按 UIKit `safeAreaInsets` 写入这两个值，并在 `safe-top ≥ 54px` 时给 `<html>` 挂 `ios-island`（页面 `ios-ui-detect` 只是兜底）：灵动岛机型把章节小标题放进灵动岛左耳、本机电量+时间放进右耳；刘海机型仍是小标题在刘海下方、电量+时间在页脚；页脚/底栏/面板/目录再避大 R 角与 home 指示条；规则与检查清单见 `UI_SPEC.md` |
 | 返回键（安卓） | iOS 没有系统返回键：**从屏幕左缘向右滑**触发同一段 `BACK_JS`（二级面板 → 目录 → 菜单 → 阅读页 → 已在书架则无动作）；页面自己的返回按钮照常可用 |
 
 ### 和安卓 `MainActivity.java` 的对应
@@ -149,8 +149,8 @@ python3 sync_page.py
 **不要**直接 `cp` 覆盖 `Resources/index.html`（会丢掉 iOS 安全区适配）；也不用手改
 `Resources/index.html`，改 `sync_page.py` 里的 `IOS_UI_CSS` 后重跑即可。
 
-当前 `Resources/index.html` 的 md5 是 `bba80a6be57e7b97e2c363b74b25344e`
-（1,261,911 字节）：内容 = `网页版/epub分支/reader-prototype.html`（md5 `965581bb…`）
+当前 `Resources/index.html` 的 md5 是 `689d9ada3fae46e3a03c2ca0513e62ca`
+（1,262,252 字节）：内容 = `网页版/epub分支/reader-prototype.html`（md5 `965581bb…`）
 + `sync_page.py` 自动注入的 iOS 适配样式与识别脚本。网页版源文件本身未被改动。
 
 ## 真机验一遍这几项

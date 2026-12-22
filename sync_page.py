@@ -75,20 +75,29 @@ html.ios-island .rp-status .r-batt{
 }
 </style>"""
 
-# 灵动岛识别：刘海机 safe-top 最大 47px，灵动岛机 59/62px；≥54 判定为灵动岛。
-# 只做 class 切换，不写死任何机型；浏览器里 env=0 / 无注入变量时不会命中。
+# 灵动岛识别兜底：iOS 原生壳会在 didFinish 里按 UIKit 的 safeAreaInsets 写
+# --ios-safe-top / --ios-safe-bottom 并直接挂 html.ios-island（见 ReaderViewController.swift）。
+# 这段只用于浏览器预览、或原生注入没跑到时：刘海机 safe-top 最大 47px，灵动岛机 59/62/68px，
+# ≥54 判定为灵动岛。只加不减：量到 0 时不能把原生已经挂上的 class 撤掉。
 IOS_UI_DETECT = """<script id="ios-ui-detect">
 (function(){
-  function apply(){
+  function topInset(){
     var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ios-safe-top"));
-    if(!(v > 0)){
-      var d = document.createElement("div");
-      d.style.cssText = "position:fixed;left:0;top:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none";
-      (document.body || document.documentElement).appendChild(d);
-      v = d.getBoundingClientRect().height || 0;
-      d.parentNode.removeChild(d);
-    }
-    document.documentElement.classList.toggle("ios-island", v >= 54);
+    if(v > 0) return v;
+    // WebKit 的自定义属性这里可能拿到未解析的 env()：用真实样式规则量一次
+    var st = document.createElement("style");
+    st.textContent = "#ios-inset-probe{position:fixed;left:0;top:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none}";
+    (document.head || document.documentElement).appendChild(st);
+    var d = document.createElement("div");
+    d.id = "ios-inset-probe";
+    (document.body || document.documentElement).appendChild(d);
+    var h = d.getBoundingClientRect().height || 0;
+    d.parentNode.removeChild(d);
+    st.parentNode.removeChild(st);
+    return h;
+  }
+  function apply(){
+    if(topInset() >= 54) document.documentElement.classList.add("ios-island");
   }
   apply();
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
